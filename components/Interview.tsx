@@ -3,8 +3,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { auth, saveInterviewResult } from '../lib/firebase';
 import { useRouter } from 'next/navigation';
+import { suggestedAnswers } from '../lib/suggestedAnswers';
 
-const QUESTIONS = [
+// Questions will be generated from the suggestedAnswers bank based on URL params
+const DEFAULT_QUESTIONS = [
   {
     id: 1,
     question: 'Describe the most complex system you have built and the key architectural decisions you made.',
@@ -37,13 +39,9 @@ const QUESTIONS = [
   },
 ];
 
-const SUGGESTED_ANSWERS = [
-  'Talk about the architecture, tradeoffs, patterns, and how you solved scale or reliability challenges. Mention tools, components, and why you chose them.',
-  'Explain your monitoring, debugging process, root-cause analysis, rollback plan, and communication with stakeholders.',
-  'Describe when vertical scaling is enough, when horizontal is needed, and contrast cost, fault tolerance, and state management.',
-  'Share a decision, why you had incomplete information, how you de-risked it, and what you learned from the outcome.',
-  'Outline a service design with async processing, partitioning, retry logic, and how you would keep latency low for millions of users.',
-];
+const DEFAULT_TYPE = 'technical';
+
+// NOTE: The detailed suggested answers bank lives in ../lib/suggestedAnswers.ts
 
 const STORAGE_KEY = 'prepai-latest-interview';
 
@@ -138,6 +136,7 @@ function evaluateResponse(answer: string, question: string, suggestedAnswer: str
 export default function Interview() {
   const [user, setUser] = useState<any>(null);
   const [currentQIndex, setCurrentQIndex] = useState(0);
+  const [questions, setQuestions] = useState<any[]>(DEFAULT_QUESTIONS);
   const [time, setTime] = useState(0);
   const [isMicOn, setIsMicOn] = useState(true);
   const [isAiMuted, setIsAiMuted] = useState(false);
@@ -151,7 +150,38 @@ export default function Interview() {
   const recognitionRef = useRef<any>(null);
   const synthesisRef = useRef(window.speechSynthesis);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const router = useRouter();
+  // parse query params to configure interview
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const type = (params.get('type') || DEFAULT_TYPE).toLowerCase();
+      const count = parseInt(params.get('count') || '5', 10) || 5;
+
+      const pickQuestions = () => {
+        if (type === 'mixed') {
+          // combine first n from each category until we reach count
+          const cats = Object.keys(suggestedAnswers);
+          const pool: any[] = [];
+          for (const c of cats) {
+            // @ts-ignore
+            pool.push(...suggestedAnswers[c].map((q: any) => ({ id: q.questionId, question: q.question })));
+          }
+          return pool.slice(0, count);
+        }
+
+        // @ts-ignore
+        const arr = suggestedAnswers[type] || suggestedAnswers[DEFAULT_TYPE];
+        return arr.slice(0, count).map((q: any) => ({ id: q.questionId, question: q.question }));
+      };
+
+      const qs = pickQuestions();
+      if (qs && qs.length) setQuestions(qs);
+    } catch (e) {
+      // ignore and use defaults
+    }
+  }, []);
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((currentUser) => {
@@ -187,6 +217,14 @@ export default function Interview() {
           setCurrentResponse((prev) => `${prev} ${trimmed}`.trim());
           setTranscript((prev) => [...prev, { who: 'User', text: trimmed }]);
         }
+        // reset silence detection timer whenever we receive recognition results
+        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = setTimeout(() => {
+          // 3 seconds of silence -> auto-show suggested answer (submit but do not advance)
+          if (!questionSubmitted) {
+            submitAnswer();
+          }
+        }, 3000);
       };
     }
   }, []);
@@ -207,6 +245,16 @@ export default function Interview() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, currentQIndex]);
+
+  const findSuggestedForQuestion = (qId: number) => {
+    for (const cat of Object.keys(suggestedAnswers)) {
+      // @ts-ignore
+      const arr = suggestedAnswers[cat];
+      const found = arr.find((it: any) => it.questionId === qId);
+      if (found) return { category: cat, entry: found };
+    }
+    return null;
+  };
 
   const addMessage = (who: string, text: string) => {
     setTranscript((prev) => [...prev, { who, text }]);
@@ -250,7 +298,7 @@ export default function Interview() {
   };
 
   const startQuestion = (index: number) => {
-    const question = QUESTIONS[index];
+    const question = questions[index] || DEFAULT_QUESTIONS[index];
     const prompt =
       index === 0
         ? `Hello! Welcome to your technical interview. Let's get started. ${question.question}`
@@ -274,13 +322,39 @@ export default function Interview() {
       return;
     }
 
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+
     setIsEvaluating(true);
     const answer = currentResponse.trim() || 'No answer recorded';
-    const question = QUESTIONS[currentQIndex];
-
-    // Simulate evaluation delay for UX
+    const question = questions[currentQIndex] || DEFAULT_QUESTIONS[currentQIndex];
+    // Simulate evaluation delay for UX, then compute keyword coverage & scoring
     setTimeout(() => {
-      const feedback = evaluateResponse(answer, question.question, SUGGESTED_ANSWERS[currentQIndex]);
+      // basic feedback (keeps existing heuristic)
+      const feedback = evaluateResponse(answer, question.question, '');
+
+      // find suggested entry (search categories)
+      const findSuggestedForQuestion = (qId: number) => {
+        for (const cat of Object.keys(suggestedAnswers)) {
+          // @ts-ignore
+          const arr = suggestedAnswers[cat];
+          const found = arr.find((it: any) => it.questionId === qId);
+          if (found) return { category: cat, entry: found };
+        }
+        return null;
+      };
+
+      const suggestion = findSuggestedForQuestion(question.id);
+      const suggEntry = suggestion ? suggestion.entry : { modelAnswer: '', keyPoints: [], scoringKeywords: [] };
+
+      const candidateAnswer = answer.toLowerCase();
+      const scoringKeywords = (suggEntry.scoringKeywords || []).map((k: string) => k.toLowerCase());
+      const coveredKeywords = scoringKeywords.filter((k: string) => candidateAnswer.includes(k));
+      const missedKeywords = scoringKeywords.filter((k: string) => !candidateAnswer.includes(k));
+
+      const keywordScore = scoringKeywords.length ? Math.round((coveredKeywords.length / scoringKeywords.length) * 100) : feedback.score;
 
       setSubmittedAnswers((prev) => [
         ...prev,
@@ -288,13 +362,18 @@ export default function Interview() {
           questionId: question.id,
           question: question.question,
           userAnswer: answer,
-          suggestedAnswer: SUGGESTED_ANSWERS[currentQIndex],
-          score: feedback.score,
+          suggestedAnswer: suggEntry.modelAnswer || '',
+          keyPoints: suggEntry.keyPoints || [],
+          scoringKeywords: scoringKeywords,
+          coveredKeywords,
+          missedKeywords,
+          score: keywordScore,
           comment: feedback.comment,
+          category: suggestion ? suggestion.category : 'technical',
         },
       ]);
 
-      setCurrentFeedback(feedback);
+      setCurrentFeedback({ score: keywordScore, comment: feedback.comment });
       setQuestionSubmitted(true);
       stopListening();
 
@@ -302,7 +381,7 @@ export default function Interview() {
         addMessage('User', answer);
       }
       setIsEvaluating(false);
-    }, 1000); // 1 second delay to show evaluation
+    }, 800); // small delay
   };
 
   const proceedToNext = () => {
@@ -311,7 +390,7 @@ export default function Interview() {
       return;
     }
 
-    if (currentQIndex + 1 < QUESTIONS.length) {
+    if (currentQIndex + 1 < questions.length) {
       setCurrentQIndex((prev) => prev + 1);
     } else {
       finishInterview();
@@ -326,18 +405,17 @@ export default function Interview() {
     let finalAnswers = submittedAnswers;
 
     if (!questionSubmitted && currentResponse.trim()) {
-      const feedback = evaluateResponse(
-        currentResponse.trim(),
-        QUESTIONS[currentQIndex].question,
-        SUGGESTED_ANSWERS[currentQIndex]
-      );
+      const feedback = evaluateResponse(currentResponse.trim(), (questions[currentQIndex] || DEFAULT_QUESTIONS[currentQIndex]).question, '');
+      const currentQId = (questions[currentQIndex] || DEFAULT_QUESTIONS[currentQIndex]).id;
+      const suggestion = findSuggestedForQuestion(currentQId);
+      const suggEntry = suggestion ? suggestion.entry : { modelAnswer: '' };
       finalAnswers = [
         ...submittedAnswers,
         {
-          questionId: QUESTIONS[currentQIndex].id,
-          question: QUESTIONS[currentQIndex].question,
+          questionId: currentQId,
+          question: (questions[currentQIndex] || DEFAULT_QUESTIONS[currentQIndex]).question,
           userAnswer: currentResponse.trim(),
-          suggestedAnswer: SUGGESTED_ANSWERS[currentQIndex],
+          suggestedAnswer: suggEntry.modelAnswer || '',
           score: feedback.score,
           comment: feedback.comment,
         },
@@ -387,8 +465,8 @@ export default function Interview() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const progress = ((currentQIndex + 1) / QUESTIONS.length) * 100;
-  const currentQuestion = QUESTIONS[currentQIndex];
+  const progress = ((currentQIndex + 1) / questions.length) * 100;
+  const currentQuestion = questions[currentQIndex] || DEFAULT_QUESTIONS[currentQIndex];
 
   return (
     <div className="screen active">
@@ -465,10 +543,81 @@ export default function Interview() {
             </div>
           </div>
 
-          <div className="q-card" style={{ marginTop: '20px' }}>
-            <div className="q-badge">Suggested Answer</div>
-            <div className="q-txt">{SUGGESTED_ANSWERS[currentQIndex]}</div>
-          </div>
+          {/* Suggested Answer card appears after submission or silence detection */}
+          {questionSubmitted && submittedAnswers.length > 0 && (() => {
+            const last = submittedAnswers[submittedAnswers.length - 1];
+            const scoreColor = last.score > 70 ? '#34d399' : last.score >= 50 ? '#f59e0b' : '#ef4444';
+            return (
+              <div
+                className="q-card"
+                style={{
+                  marginTop: '20px',
+                  background: 'rgba(52, 211, 153, 0.05)',
+                  border: '1px solid rgba(52, 211, 153, 0.25)',
+                  padding: '14px',
+                }}
+              >
+                <div style={{ borderTop: '3px solid #34d399', paddingTop: '8px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      <div style={{ color: '#34d399', fontWeight: 700 }}>✅ Suggested Answer</div>
+                      <div style={{ color: 'var(--muted)', fontSize: '13px' }}>{last.category}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <div style={{ background: scoreColor, color: '#fff', padding: '8px 12px', borderRadius: '8px', fontWeight: 700 }}>{last.score}/100</div>
+                    </div>
+                  </div>
+
+                  {/* Behavioral STAR hint */}
+                  {last.category === 'behavioral' && (
+                    <div style={{ marginTop: '10px', background: 'rgba(0,0,0,0.08)', padding: '8px', borderRadius: '6px' }}>
+                      <strong>STAR Reminder:</strong> Situation · Task · Action · Result
+                    </div>
+                  )}
+
+                  {/* Model answer */}
+                  <div style={{ marginTop: '12px', color: 'var(--text)' }}>{last.suggestedAnswer}</div>
+
+                  {/* Key points */}
+                  {last.keyPoints && last.keyPoints.length > 0 && (
+                    <div style={{ marginTop: '12px' }}>
+                      <strong>{last.category === 'system-design' ? 'Key Components to Mention' : 'Key Points to Cover'}:</strong>
+                      <ul style={{ marginTop: '8px', paddingLeft: '18px' }}>
+                        {last.keyPoints.map((kp: string, i: number) => (
+                          <li key={i} style={{ marginBottom: '6px', color: 'var(--text)' }}>✅ {kp}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Comparison line: covered vs missed */}
+                  <div style={{ marginTop: '12px', display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                    <div style={{ background: 'rgba(34,197,94,0.12)', padding: '8px', borderRadius: '8px', color: '#065f46' }}>
+                      <strong>You covered:</strong>
+                      <div style={{ marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {last.coveredKeywords && last.coveredKeywords.length > 0 ? last.coveredKeywords.map((k: string, i: number) => (
+                          <div key={i} style={{ background: '#dcfce7', color: '#037155', padding: '6px 8px', borderRadius: '999px', fontSize: '13px' }}>{k}</div>
+                        )) : <span style={{ color: 'var(--muted)' }}>No key keywords detected</span>}
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'rgba(254,226,226,0.7)', padding: '8px', borderRadius: '8px', color: '#7f1d1d' }}>
+                      <strong>You missed:</strong>
+                      <div style={{ marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {last.missedKeywords && last.missedKeywords.length > 0 ? last.missedKeywords.map((k: string, i: number) => (
+                          <div key={i} style={{ background: '#fecaca', color: '#7f1d1d', padding: '6px 8px', borderRadius: '999px', fontSize: '13px' }}>{k}</div>
+                        )) : <span style={{ color: 'var(--muted)' }}>None</span>}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'flex-end' }}>
+                    <button className="btn primary" onClick={proceedToNext}>Next Question →</button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="tp-panel" style={{ marginTop: '20px' }}>
             <div className="tp-hd">Your Answer</div>

@@ -9,6 +9,9 @@ import Link from 'next/link';
 export default function Dashboard() {
   const [user, setUser] = useState<any>(null);
   const [currentPage, setCurrentPage] = useState('home');
+  const [selectedType, setSelectedType] = useState<'technical'|'behavioral'|'system-design'|'mixed'>('technical');
+  const [selectedLevel, setSelectedLevel] = useState<'Junior'|'Mid-Level'|'Senior'|'Staff+'>("Mid-Level");
+  const [questionCount, setQuestionCount] = useState(5);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
 
@@ -177,19 +180,19 @@ export default function Dashboard() {
               <div className="form-group">
                 <label className="form-label">Interview Type</label>
                 <div className="type-grid">
-                  <div className="type-card on">
+                  <div className={`type-card ${selectedType === 'technical' ? 'on' : ''}`} onClick={() => setSelectedType('technical')}>
                     <div className="type-icon">⚙️</div>
                     <div className="type-lbl">Technical</div>
                   </div>
-                  <div className="type-card">
+                  <div className={`type-card ${selectedType === 'behavioral' ? 'on' : ''}`} onClick={() => setSelectedType('behavioral')}>
                     <div className="type-icon">🤝</div>
                     <div className="type-lbl">Behavioral</div>
                   </div>
-                  <div className="type-card">
+                  <div className={`type-card ${selectedType === 'system-design' ? 'on' : ''}`} onClick={() => setSelectedType('system-design')}>
                     <div className="type-icon">🏗️</div>
                     <div className="type-lbl">System Design</div>
                   </div>
-                  <div className="type-card">
+                  <div className={`type-card ${selectedType === 'mixed' ? 'on' : ''}`} onClick={() => setSelectedType('mixed')}>
                     <div className="type-icon">🎯</div>
                     <div className="type-lbl">Mixed</div>
                   </div>
@@ -199,19 +202,19 @@ export default function Dashboard() {
               <div className="form-group">
                 <label className="form-label">Experience Level</label>
                 <div className="chip-row">
-                  <div className="chip">Junior</div>
-                  <div className="chip on">Mid-Level</div>
-                  <div className="chip">Senior</div>
-                  <div className="chip">Staff+</div>
+                  <div className={`chip ${selectedLevel === 'Junior' ? 'on' : ''}`} onClick={() => setSelectedLevel('Junior')}>Junior</div>
+                  <div className={`chip ${selectedLevel === 'Mid-Level' ? 'on' : ''}`} onClick={() => setSelectedLevel('Mid-Level')}>Mid-Level</div>
+                  <div className={`chip ${selectedLevel === 'Senior' ? 'on' : ''}`} onClick={() => setSelectedLevel('Senior')}>Senior</div>
+                  <div className={`chip ${selectedLevel === 'Staff+' ? 'on' : ''}`} onClick={() => setSelectedLevel('Staff+')}>Staff+</div>
                 </div>
               </div>
 
               <div className="form-group">
                 <label className="form-label">Number of Questions</label>
-                <select defaultValue="5">
-                  <option value="3">3 questions — quick</option>
-                  <option value="5">5 questions — standard</option>
-                  <option value="8">8 questions — thorough</option>
+                <select value={questionCount} onChange={(e) => setQuestionCount(parseInt(e.target.value))}>
+                  <option value={3}>3 questions — quick</option>
+                  <option value={5}>5 questions — standard</option>
+                  <option value={8}>8 questions — thorough</option>
                 </select>
               </div>
 
@@ -220,7 +223,7 @@ export default function Dashboard() {
                 <textarea placeholder="Paste job description for targeted questions..."></textarea>
               </div>
 
-              <Link href="/interview">
+              <Link href={`/interview?type=${encodeURIComponent(selectedType)}&level=${encodeURIComponent(selectedLevel)}&count=${questionCount}`}>
                 <button className="btn primary xl" style={{ width: '100%', marginTop: '8px' }}>
                   Generate & Start →
                 </button>
