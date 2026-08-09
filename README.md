@@ -1,20 +1,66 @@
-# AI Mock Interview Web App
+# PrepAI — Voice-Based Mock Interview Platform
 
-A Next.js 14 mock interview UI with Firebase Auth, Firestore storage, voice-powered interview practice, and feedback reporting.
+PrepAI is a full-stack mock interview web application designed to help candidates practice technical and behavioral interviews through a personalized, voice-based interview experience.
 
-## Tech Stack
+Users can configure an interview based on their **role, experience level, technology stack, and interview type**, answer questions using their voice, and receive structured feedback based on their responses.
 
-- Frontend + Backend: Next.js 14
-- Authentication: Firebase Auth
-- Database: Firebase Firestore
-- AI: Anthropic Claude API (mock route included)
-- Voice: Web Speech API
-- Styling: Tailwind CSS
-- Deployment: Vercel
+## ✨ Features
 
-## Setup
+* 🔐 **Authentication** — Firebase Email/Password & Google Sign-In
+* 🎯 **Personalized Interviews** — Role, experience, tech stack, and interview type
+* 🎙️ **Voice Interaction** — Browser Web Speech API for speech recognition and text-to-speech
+* 📚 **Question Bank** — Role-specific and interview-type-specific questions
+* 🧠 **Response Evaluation** — Keyword matching, answer-length analysis, and topic coverage
+* 📊 **Performance Feedback** — Scores, strengths, and areas for improvement
+* 💾 **Interview History** — Sessions and results stored in Firebase Firestore
+* 📱 **Responsive UI** — Built with Tailwind CSS and a modern glassmorphism design
 
-1. Create a `.env.local` file in the project root with your Firebase variables and Anthropic API key:
+## 🛠️ Tech Stack
+
+* **Frontend & Backend:** Next.js 14, React, TypeScript
+* **Authentication:** Firebase Authentication
+* **Database:** Cloud Firestore
+* **Voice:** Web Speech API
+* **Evaluation:** JavaScript-based scoring engine
+* **Styling:** Tailwind CSS
+* **Deployment:** Vercel
+
+## 🔄 How It Works
+
+```text
+Login
+  ↓
+Configure Interview
+  ↓
+Start Voice Interview
+  ↓
+Answer Questions
+  ↓
+Response Evaluation
+  ↓
+Feedback Report
+  ↓
+Interview History
+```
+
+## 🚀 Getting Started
+
+### Clone the repository
+
+```bash
+git clone https://github.com/ilmarais008/PrepAI.git
+cd PrepAI
+```
+
+### Install dependencies
+
+```bash
+npm install
+```
+
+### Configure Firebase
+
+Create a `.env.local` file in the project root and add your Firebase configuration:
 
 ```env
 NEXT_PUBLIC_FIREBASE_API_KEY=your_api_key
@@ -23,25 +69,27 @@ NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
 NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-ANTHROPIC_API_KEY=your_anthropic_api_key
 ```
 
-2. Enable Google authentication in your Firebase console under Authentication → Sign-in method.
+> Never commit your `.env.local` file or private credentials to GitHub.
 
-3. Install dependencies:
-
-```bash
-npm install
-```
-
-3. Run the development server:
+### Run locally
 
 ```bash
 npm run dev
 ```
 
-## Notes
+Then open `http://localhost:3000`.
 
-- The `app/api/ai/route.ts` file contains a placeholder endpoint for Claude API integration.
-- The voice simulation uses the browser’s Web Speech API when available.
+## 📌 Project
+
+PrepAI was developed as a Major Project to explore the use of **Next.js, Firebase, browser-based voice technologies, and automated response evaluation** to create an interactive interview preparation platform.
+
+## 👩‍💻 Author
+
+**Ilma Rais**
+Computer Science Engineering Graduate
+
+GitHub: https://github.com/ilmarais008
+le.
 - Authentication and interview results are stored in Firebase.
